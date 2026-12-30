@@ -93,8 +93,15 @@ def verify_release(release_id, version, checksum):
     require(re.fullmatch(r"[0-9a-f]{64}", checksum), "Expected a lowercase SHA-256")
     verify_environment()
     release = api(f"releases/{release_id}")
-    require(release["id"] == int(release_id) and release["draft"] is True, "Expected a draft")
-    require(release["tag_name"] == f"v{version}", "Draft tag does not match version")
+    require(release["id"] == int(release_id), "Release ID does not match")
+    # Keep verification read-only. The reviewed archive must already be public.
+    require(
+        release.get("draft") is False
+        and release.get("prerelease") is True
+        and release.get("published_at"),
+        "Expected a published GitHub prerelease",
+    )
+    require(release["tag_name"] == f"v{version}", "Prerelease tag does not match version")
     name = f"vertaaux-mcp-server-{version}.tgz"
     matches = [a for a in release["assets"] if a["name"] == name]
     require(len(matches) == 1, "Expected exactly one matching asset")

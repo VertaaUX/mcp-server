@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Numeric ID of the draft release
+        description: Numeric ID of the published GitHub prerelease
         required: true
         type: string
       version:

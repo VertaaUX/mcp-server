@@ -39,11 +39,14 @@ class VerifyRelease(unittest.TestCase):
             "id": 8, "state": "uploaded", "size": len(self.data),
             "name": f"vertaaux-mcp-server-{VERSION}.tgz", "digest": "sha256:" + self.digest,
         }
-        self.draft = {"id": 7, "draft": True, "tag_name": "v" + VERSION, "assets": [self.asset]}
+        self.prerelease = {
+            "id": 7, "draft": False, "prerelease": True, "published_at": "2026-12-30T00:00:00Z",
+            "tag_name": "v" + VERSION, "assets": [self.asset],
+        }
         self.metadata = {
             "environments/npm-publish": {"deployment_branch_policy": self.policy},
             "environments/npm-publish/deployment-branch-policies": self.rules,
-            "releases/7": self.draft,
+            "releases/7": self.prerelease,
         }
 
     def fetch(self, path, *, binary=False):
@@ -56,8 +59,30 @@ class VerifyRelease(unittest.TestCase):
         with patch.object(release, "api", self.fetch):
             release.verify_release("7", VERSION, self.digest)
 
-    def test_reviewed_draft(self):
+    def test_reviewed_prerelease(self):
         self.check()
+
+    def test_github_prerelease_can_stage_a_stable_npm_version(self):
+        version = "3.1.0"
+        self.data = tarball({**MANIFEST, "version": version})
+        digest = hashlib.sha256(self.data).hexdigest()
+        self.prerelease["tag_name"] = "v" + version
+        self.asset.update(name=f"vertaaux-mcp-server-{version}.tgz", size=len(self.data),
+                          digest="sha256:" + digest)
+        with patch.object(release, "api", self.fetch):
+            release.verify_release("7", version, digest)
+
+    def test_only_published_prereleases_reach_the_download(self):
+        for changes in [
+            {"draft": True, "published_at": None}, {"draft": True},
+            {"prerelease": False}, {"published_at": None}, {"published_at": ""},
+            {"id": 9}, {"draft": None}, {"prerelease": None},
+        ]:
+            with self.subTest(changes=changes), patch.dict(self.prerelease, changes):
+                with patch.object(release, "api", side_effect=self.fetch) as api:
+                    with self.assertRaises(ValueError):
+                        release.verify_release("7", VERSION, self.digest)
+                    self.assertFalse(any(c.kwargs.get("binary") for c in api.call_args_list))
 
     def test_invalid_inputs_stop_before_access(self):
         with patch.object(release, "api") as api:
@@ -73,9 +98,8 @@ class VerifyRelease(unittest.TestCase):
             (self.rules, {"total_count": 2}),
             (self.rule, {"name": "*"}),
             (self.rule, {"type": "tag"}),
-            (self.draft, {"draft": False}),
-            (self.draft, {"tag_name": "v0.0.0"}),
-            (self.draft, {"assets": [self.asset, self.asset]}),
+            (self.prerelease, {"tag_name": "v0.0.0"}),
+            (self.prerelease, {"assets": [self.asset, self.asset]}),
             (self.asset, {"state": "starter"}),
             (self.asset, {"size": 0}),
             (self.asset, {"digest": "sha256:" + "0" * 64}),
